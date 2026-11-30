@@ -18,6 +18,33 @@ function saveFavorites(favorites) {
   }
 }
 
+function loadNotes() {
+  try {
+    const raw = localStorage.getItem('notes');
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean = {};
+    for (const key of Object.keys(parsed)) {
+      const id = Number(key);
+      if (Number.isFinite(id) && typeof parsed[key] === 'string' && parsed[key].trim() !== '') {
+        clean[String(id)] = parsed[key];
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function saveNotes(notes) {
+  try {
+    localStorage.setItem('notes', JSON.stringify(notes));
+  } catch {
+    // ignore (private mode etc.)
+  }
+}
+
 function toggleFavorite(id) {
   const i = state.favorites.indexOf(id);
   if (i === -1) {
@@ -39,7 +66,10 @@ const state = {
   page: 1,
   cache: {},
   favorites: loadFavorites(),
-  onlyFavorites: false
+  onlyFavorites: false,
+  notes: loadNotes(),
+  noteError: null,
+  noteDraft: ''
 };
 
 const app = document.getElementById('app');
@@ -141,7 +171,7 @@ async function loadCharacters() {
 }
 
 function render() {
-  app.innerHTML = '';
+  app.replaceChildren();
 
   const form = document.createElement('form');
   form.id = 'search-form';
@@ -164,6 +194,7 @@ function render() {
     state.query = input.value.trim();
     state.page = 1;
     state.selectedId = null;
+    state.noteError = null;
     window.scrollTo({ top: 0 });
     loadCharacters();
   });
@@ -182,6 +213,56 @@ function render() {
   });
   favLabel.append(onlyFav, document.createTextNode(' Лише обрані'));
   app.append(favLabel);
+
+  const noteForm = document.createElement('form');
+  noteForm.id = 'note-form';
+
+  const noteInput = document.createElement('input');
+  noteInput.type = 'text';
+  noteInput.name = 'note';
+  noteInput.placeholder = 'Нотатка для обраної картки…';
+  noteInput.setAttribute('aria-label', 'Нотатка');
+  noteInput.value = state.noteDraft;
+
+  noteInput.addEventListener('input', () => {
+    state.noteDraft = noteInput.value;
+  });
+
+  const noteBtn = document.createElement('button');
+  noteBtn.type = 'submit';
+  noteBtn.textContent = 'Зберегти нотатку';
+
+  noteForm.append(noteInput, noteBtn);
+
+  noteForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    state.noteDraft = noteInput.value;
+    const text = state.noteDraft.trim();
+    if (!state.selectedId) {
+      state.noteError = 'Оберіть картку';
+      render();
+      return;
+    }
+    if (!text) {
+      state.noteError = 'Введіть нотатку';
+      render();
+      return;
+    }
+    state.notes[String(state.selectedId)] = text;
+    saveNotes(state.notes);
+    state.noteError = null;
+    state.noteDraft = '';
+    render();
+  });
+
+  app.append(noteForm);
+
+  if (state.noteError) {
+    const p = document.createElement('p');
+    p.className = 'error';
+    p.textContent = state.noteError;
+    app.append(p);
+  }
 
   if (state.loading) {
     const p = document.createElement('p');
@@ -283,8 +364,30 @@ function render() {
 
     li.append(img, title, meta, favBtn);
 
+    const noteText = state.notes[String(c.id)];
+    if (noteText) {
+      const noteP = document.createElement('p');
+      noteP.className = 'note';
+      noteP.textContent = noteText;
+      li.append(noteP);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'note-delete';
+      delBtn.textContent = 'Прибрати нотатку';
+      delBtn.setAttribute('aria-label', 'Прибрати нотатку');
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        delete state.notes[String(c.id)];
+        saveNotes(state.notes);
+        render();
+      });
+      li.append(delBtn);
+    }
+
     li.addEventListener('click', () => {
       state.selectedId = c.id;
+      state.noteError = null;
       render();
     });
 
@@ -312,6 +415,7 @@ function render() {
       state.page -= 1;
     }
     state.selectedId = null;
+    state.noteError = null;
     window.scrollTo({ top: 0 });
     loadCharacters();
   });
@@ -331,6 +435,7 @@ function render() {
       state.page += 1;
     }
     state.selectedId = null;
+    state.noteError = null;
     window.scrollTo({ top: 0 });
     loadCharacters();
   });

@@ -17,7 +17,8 @@ h1 {
   padding: 16px;
 }
 
-.search {
+.search,
+#search-form {
   display: flex;
   gap: 8px;
   justify-content: center;

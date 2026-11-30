@@ -2,7 +2,9 @@ const state = {
   characters: [],
   loading: true,
   error: null,
-  selectedId: null
+  selectedId: null,
+  query: '',
+  page: 1
 };
 
 const app = document.getElementById('app');
@@ -12,12 +14,20 @@ async function loadCharacters() {
   state.error = null;
   render();
 
-  const url = 'https://rickandmortyapi.com/api/character';
+  const params = new URLSearchParams();
+  params.set('page', String(state.page));
+  if (state.query) {
+    params.set('name', state.query);
+  }
+  const url = `https://rickandmortyapi.com/api/character?${params.toString()}`;
 
   try {
     const response = await fetch(url);
 
-    if (!response.ok) {
+    if (response.status === 404) {
+      state.characters = [];
+      state.error = null;
+    } else if (!response.ok) {
       throw new Error(`Помилка ${response.status}: ${response.statusText}`);
     } else {
       const data = await response.json();
@@ -36,6 +46,32 @@ async function loadCharacters() {
 function render() {
   app.innerHTML = '';
 
+  const form = document.createElement('form');
+  form.id = 'search-form';
+
+  const input = document.createElement('input');
+  input.id = 'search';
+  input.type = 'search';
+  input.name = 'name';
+  input.placeholder = 'Пошук за ім’ям…';
+  input.value = state.query;
+
+  const submitBtn = document.createElement('button');
+  submitBtn.type = 'submit';
+  submitBtn.textContent = 'Пошук';
+
+  form.append(input, submitBtn);
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    state.query = input.value.trim();
+    state.page = 1;
+    state.selectedId = null;
+    loadCharacters();
+  });
+
+  app.append(form);
+
   if (state.loading) {
     const p = document.createElement('p');
     p.className = 'loading';
@@ -48,6 +84,14 @@ function render() {
     const p = document.createElement('p');
     p.className = 'error';
     p.textContent = state.error;
+    app.append(p);
+    return;
+  }
+
+  if (state.characters.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = 'Нічого не знайдено';
     app.append(p);
     return;
   }

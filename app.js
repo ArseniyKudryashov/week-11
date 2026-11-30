@@ -1,18 +1,72 @@
 const state = {
   characters: [],
+  info: null,
   loading: true,
   error: null,
   selectedId: null,
   query: '',
-  page: 1
+  page: 1,
+  cache: {}
 };
 
 const app = document.getElementById('app');
 
+let abortCtrl = null;
+let requestId = 0;
+
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    if (signal) {
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(t);
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        },
+        { once: true }
+      );
+    }
+  });
+}
+
+async function fetchWithRetry(url, signal, retries = 2) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await fetch(url, { signal });
+    } catch (err) {
+      lastErr = err;
+      if (err && err.name === 'AbortError') throw err;
+      if (attempt < retries) {
+        await wait(400 * (attempt + 1), signal);
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function loadCharacters() {
+  const myRequest = ++requestId;
+  if (abortCtrl) {
+    abortCtrl.abort();
+  }
+  abortCtrl = new AbortController();
+
   state.loading = true;
   state.error = null;
   render();
+
+  const cacheKey = `${state.query}|${state.page}`;
+  if (state.cache[cacheKey]) {
+    if (myRequest !== requestId) return;
+    state.characters = state.cache[cacheKey].results;
+    state.info = state.cache[cacheKey].info;
+    state.error = null;
+    state.loading = false;
+    render();
+    return;
+  }
 
   const params = new URLSearchParams();
   params.set('page', String(state.page));
@@ -22,22 +76,32 @@ async function loadCharacters() {
   const url = `https://rickandmortyapi.com/api/character?${params.toString()}`;
 
   try {
-    const response = await fetch(url);
+    const response = await fetchWithRetry(url, abortCtrl.signal, 2);
+
+    if (myRequest !== requestId) return;
 
     if (response.status === 404) {
       state.characters = [];
+      state.info = null;
       state.error = null;
     } else if (!response.ok) {
       throw new Error(`Помилка ${response.status}: ${response.statusText}`);
     } else {
       const data = await response.json();
+      if (myRequest !== requestId) return;
       state.characters = data.results;
+      state.info = data.info;
       state.error = null;
+      state.cache[cacheKey] = { results: data.results, info: data.info };
     }
   } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (myRequest !== requestId) return;
     state.characters = [];
+    state.info = null;
     state.error = err && err.message ? err.message : 'Сталася помилка';
   } finally {
+    if (myRequest !== requestId) return;
     state.loading = false;
     render();
   }
@@ -67,6 +131,7 @@ function render() {
     state.query = input.value.trim();
     state.page = 1;
     state.selectedId = null;
+    window.scrollTo({ top: 0 });
     loadCharacters();
   });
 
@@ -99,7 +164,8 @@ function render() {
   const list = document.createElement('ul');
   list.className = 'list';
 
-  for (const c of state.characters) {
+  for (let index = 0; index < state.characters.length; index += 1) {
+    const c = state.characters[index];
     const li = document.createElement('li');
     li.className = 'card';
     if (c.id === state.selectedId) {
@@ -110,7 +176,31 @@ function render() {
     const img = document.createElement('img');
     img.src = c.image;
     img.alt = c.name;
-    img.loading = 'lazy';
+    img.width = 300;
+    img.height = 300;
+    img.loading = index < 4 ? 'eager' : 'lazy';
+    if (index < 4) {
+      img.fetchPriority = 'high';
+    }
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.dataset.attempt = '0';
+    img.addEventListener('error', () => {
+      const attempt = Number(img.dataset.attempt || '0');
+      if (attempt < 2) {
+        img.dataset.attempt = String(attempt + 1);
+        // cache-bust з часом, щоб обійти залиплий failed-кеш браузера
+        const sep = c.image.includes('?') ? '&' : '?';
+        img.src = `${c.image}${sep}r=${Date.now()}-${attempt}`;
+      } else if (!img.dataset.placeholder) {
+        img.dataset.placeholder = '1';
+        img.src =
+          'data:image/svg+xml;charset=UTF-8,' +
+          encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="100%" height="100%" fill="#eee"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-size="20" fill="#888">Немає зображення</text></svg>`
+          );
+      }
+    });
 
     const title = document.createElement('h2');
     title.className = 'name';
@@ -130,6 +220,55 @@ function render() {
   }
 
   app.append(list);
+
+  const nav = document.createElement('div');
+  nav.className = 'pagination';
+
+  const prev = document.createElement('button');
+  prev.type = 'button';
+  prev.id = 'prev';
+  prev.textContent = 'Назад';
+  prev.disabled = state.loading || !state.info || !state.info.prev;
+  prev.addEventListener('click', () => {
+    if (state.loading) return;
+    if (!state.info || !state.info.prev) return;
+    try {
+      const nextPage = new URL(state.info.prev).searchParams.get('page');
+      state.page = nextPage ? Number(nextPage) : state.page - 1;
+    } catch {
+      state.page -= 1;
+    }
+    state.selectedId = null;
+    window.scrollTo({ top: 0 });
+    loadCharacters();
+  });
+
+  const next = document.createElement('button');
+  next.type = 'button';
+  next.id = 'next';
+  next.textContent = 'Вперед';
+  next.disabled = state.loading || !state.info || !state.info.next;
+  next.addEventListener('click', () => {
+    if (state.loading) return;
+    if (!state.info || !state.info.next) return;
+    try {
+      const nextPage = new URL(state.info.next).searchParams.get('page');
+      state.page = nextPage ? Number(nextPage) : state.page + 1;
+    } catch {
+      state.page += 1;
+    }
+    state.selectedId = null;
+    window.scrollTo({ top: 0 });
+    loadCharacters();
+  });
+
+  const pageInfo = document.createElement('span');
+  pageInfo.id = 'page-info';
+  const total = state.info && state.info.pages ? state.info.pages : '…';
+  pageInfo.textContent = `Сторінка ${state.page} з ${total}`;
+
+  nav.append(prev, pageInfo, next);
+  app.append(nav);
 }
 
 loadCharacters();

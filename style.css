@@ -48,8 +48,15 @@ h1 {
 }
 
 .card img {
+  width: 100%;
   max-width: 100%;
-  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  display: block;
+}
+
+#page-info {
+  text-align: center;
 }
 
 .pagination {

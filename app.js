@@ -1,3 +1,34 @@
+function loadFavorites() {
+  try {
+    const raw = localStorage.getItem('favorites');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id) => typeof id === 'number' && Number.isFinite(id));
+  } catch {
+    return [];
+  }
+}
+
+function saveFavorites(favorites) {
+  try {
+    localStorage.setItem('favorites', JSON.stringify(favorites));
+  } catch {
+    // ignore (private mode etc.)
+  }
+}
+
+function toggleFavorite(id) {
+  const i = state.favorites.indexOf(id);
+  if (i === -1) {
+    state.favorites.push(id);
+  } else {
+    state.favorites.splice(i, 1);
+  }
+  saveFavorites(state.favorites);
+  render();
+}
+
 const state = {
   characters: [],
   info: null,
@@ -6,7 +37,9 @@ const state = {
   selectedId: null,
   query: '',
   page: 1,
-  cache: {}
+  cache: {},
+  favorites: loadFavorites(),
+  onlyFavorites: false
 };
 
 const app = document.getElementById('app');
@@ -137,6 +170,19 @@ function render() {
 
   app.append(form);
 
+  const favLabel = document.createElement('label');
+  favLabel.className = 'favorites-filter';
+  const onlyFav = document.createElement('input');
+  onlyFav.type = 'checkbox';
+  onlyFav.id = 'only-favorites';
+  onlyFav.checked = state.onlyFavorites;
+  onlyFav.addEventListener('change', () => {
+    state.onlyFavorites = onlyFav.checked;
+    render();
+  });
+  favLabel.append(onlyFav, document.createTextNode(' Лише обрані'));
+  app.append(favLabel);
+
   if (state.loading) {
     const p = document.createElement('p');
     p.className = 'loading';
@@ -164,8 +210,18 @@ function render() {
   const list = document.createElement('ul');
   list.className = 'list';
 
-  for (let index = 0; index < state.characters.length; index += 1) {
-    const c = state.characters[index];
+  const visible = state.onlyFavorites
+    ? state.characters.filter((c) => state.favorites.includes(c.id))
+    : state.characters;
+
+  if (visible.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = 'Нічого не знайдено';
+    app.append(p);
+  } else {
+    for (let index = 0; index < visible.length; index += 1) {
+      const c = visible[index];
     const li = document.createElement('li');
     li.className = 'card';
     if (c.id === state.selectedId) {
@@ -209,7 +265,23 @@ function render() {
     const meta = document.createElement('p');
     meta.textContent = `${c.status} — ${c.species}`;
 
-    li.append(img, title, meta);
+    const isFav = state.favorites.includes(c.id);
+    if (isFav) {
+      li.classList.add('favorite');
+    }
+
+    const favBtn = document.createElement('button');
+    favBtn.type = 'button';
+    favBtn.className = 'fav';
+    favBtn.textContent = isFav ? '★' : '☆';
+    favBtn.setAttribute('aria-pressed', String(isFav));
+    favBtn.setAttribute('aria-label', isFav ? 'Прибрати з обраних' : 'Додати в обрані');
+    favBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFavorite(c.id);
+    });
+
+    li.append(img, title, meta, favBtn);
 
     li.addEventListener('click', () => {
       state.selectedId = c.id;
@@ -217,9 +289,10 @@ function render() {
     });
 
     list.append(li);
-  }
+    }
 
-  app.append(list);
+    app.append(list);
+  }
 
   const nav = document.createElement('div');
   nav.className = 'pagination';

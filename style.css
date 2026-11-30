@@ -47,6 +47,19 @@ h1 {
   outline-offset: 2px;
 }
 
+.card.favorite {
+  outline: 2px dashed currentColor;
+  outline-offset: 2px;
+}
+
+.favorites-filter {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
 .card img {
   width: 100%;
   max-width: 100%;

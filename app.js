@@ -1,7 +1,8 @@
 const state = {
   characters: [],
   loading: true,
-  error: null
+  error: null,
+  selectedId: null
 };
 
 const app = document.getElementById('app');
@@ -56,6 +57,11 @@ function render() {
 
   for (const c of state.characters) {
     const li = document.createElement('li');
+    li.className = 'card';
+    if (c.id === state.selectedId) {
+      li.classList.add('selected');
+    }
+    li.dataset.id = String(c.id);
 
     const img = document.createElement('img');
     img.src = c.image;
@@ -63,9 +69,19 @@ function render() {
     img.loading = 'lazy';
 
     const title = document.createElement('h2');
+    title.className = 'name';
     title.textContent = c.name;
 
-    li.append(img, title);
+    const meta = document.createElement('p');
+    meta.textContent = `${c.status} — ${c.species}`;
+
+    li.append(img, title, meta);
+
+    li.addEventListener('click', () => {
+      state.selectedId = c.id;
+      render();
+    });
+
     list.append(li);
   }
 
